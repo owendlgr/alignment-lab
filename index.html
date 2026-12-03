@@ -1254,6 +1254,27 @@ function dSpd(){const r=R(),m=M;if(!m.ok)return '<div>Draw a route first.</div>'
    +`<div class="row">${btn('sp_add','Add a speed limit zone',()=>{const s=UI.probe>=0?UI.probe*m.ds:m.L/2;Z.push({s0:+Math.max(0,s-2).toFixed(2),s1:+Math.min(m.L,s+2).toFixed(2),v:Math.min(m.tr.vmax,160)});commit()})}</div>
    <div class="note">Zones show as orange bands in the speed profile. To change the line speed of whole segments, select them (Shift + click or Ctrl/⌘ + drag) and set the design speed in Properties.</div>`;return h}
 
+/* ---------- viaducts, tunnels and trenches drawn on the route line ---------- */
+function alignPoly(m,r){if(m._poly)return m._poly;const N=r.nodes,n=N.length,out=[];if(n<2)return m._poly=out;
+  for(let i=0;i<n;i++){const c=m.cv[i],p=N[i];if(!c||i===0||i===n-1){out.push([p.lon,p.lat,m.chain[i]]);continue}
+    const kx=111.32*Math.cos(p.lat*RAD),ky=110.57,L=q=>[(q.lon-p.lon)*kx,(q.lat-p.lat)*ky],a=L(N[i-1]),b=L(N[i+1]),la=Math.hypot(...a)||1,lb=Math.hypot(...b)||1,u=[a[0]/la,a[1]/la],w=[b[0]/lb,b[1]/lb];
+    let bx=u[0]+w[0],by=u[1]+w[1];const bl=Math.hypot(bx,by)||1;bx/=bl;by/=bl;const R=c.Rg/1000,T=c.T,C=[bx*R/Math.cos(c.d/2),by*R/Math.cos(c.d/2)],p1=[u[0]*T,u[1]*T],p2=[w[0]*T,w[1]*T];
+    let a1=Math.atan2(p1[1]-C[1],p1[0]-C[0]),a2=Math.atan2(p2[1]-C[1],p2[0]-C[0]),sw=a2-a1;while(sw>Math.PI)sw-=2*Math.PI;while(sw<-Math.PI)sw+=2*Math.PI;const nS=Math.max(4,Math.min(48,Math.ceil(c.arc/.05)));
+    for(let q=0;q<=nS;q++){const an=a1+sw*q/nS,x=C[0]+R*Math.cos(an),y=C[1]+R*Math.sin(an);out.push([p.lon+x/kx,p.lat+y/ky,m.chain[i]-c.arc/2+c.arc*q/nS])}}
+  return m._poly=out}
+function polyAt(P,s){let lo=0,hi=P.length-1;if(s<=P[0][2])return P[0];if(s>=P[hi][2])return P[hi];while(hi-lo>1){const mid=(lo+hi)>>1;if(P[mid][2]<=s)lo=mid;else hi=mid}const a=P[lo],b=P[hi],f=(s-a[2])/((b[2]-a[2])||1),ya=my(a[1]),yb=my(b[1]);return [a[0]+(b[0]-a[0])*f,myInv(ya+(yb-ya)*f)]}
+function structRuns(m,r){if(m._runs)return m._runs;const out=[];for(const x of m.structs||[]){if(x.kind==='V'&&x.type==='fill')continue;out.push({t:x.kind,s0:x.s0,s1:x.s1,si:x.si,key:x.key,name:x.name})}
+  const D=m.dem;if(D){let k=0;while(k<=m.K){const tr=k=>{const si=m.segAt(k);return TRACK[r.segs[si].track]&&TRACK[r.segs[si].track].nb};if(D.ty[k]===0&&D.zg[k]-D.zt[k]>6&&tr(k)){let e=k;while(e<m.K&&D.ty[e+1]===0&&D.zg[e+1]-D.zt[e+1]>4)e++;const s0=k*m.ds,s1=(e+1)*m.ds;if(s1-s0>=.15)out.push({t:'C',s0,s1,si:m.segAt(k)});k=e+1}else k++}}
+  return m._runs=out}
+function drawRuns(r){if(!M||!M.ok||!M.dem)return;const P=alignPoly(M,r),runs=structRuns(M,r);if(!runs.length)return;const pk=ppk(r.nodes[0].lat);ctx.lineCap='butt';ctx.lineJoin='round';
+  for(const u of runs){const len=u.s1-u.s0;if(len*pk<2)continue;const n=Math.max(2,Math.min(400,Math.ceil(len*pk/4))),pts=[];for(let q=0;q<=n;q++){const g=polyAt(P,u.s0+len*q/n);pts.push(toS(g[0],g[1]))}
+    const g0=r.segs[Math.min(u.si,r.segs.length-1)],col=TRACK[g0.track].col,tw=1.4+(g0.tracks||2),line=(w,c,dash,a)=>{ctx.globalAlpha=a==null?1:a;ctx.setLineDash(dash||[]);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.stroke();ctx.globalAlpha=1;ctx.setLineDash([])};
+    if(u.t==='V'){line(tw+10,'#ffffff');line(tw+6,'#202020');line(tw,col);if(len*pk>40){ctx.strokeStyle='#fff';ctx.lineWidth=1.2;const step=Math.max(8,pk*.06);let acc=0;for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i],d=Math.hypot(b[0]-a[0],b[1]-a[1]);acc+=d;if(acc>=step&&i<pts.length-1){acc=0;const nx=-(b[1]-a[1])/(d||1),ny=(b[0]-a[0])/(d||1),h=tw/2+6;ctx.beginPath();ctx.moveTo(b[0]+nx*h,b[1]+ny*h);ctx.lineTo(b[0]+nx*(h+3),b[1]+ny*(h+3));ctx.moveTo(b[0]-nx*h,b[1]-ny*h);ctx.lineTo(b[0]-nx*(h+3),b[1]-ny*(h+3));ctx.stroke()}}}}
+    else if(u.t==='T'){line(tw+6,'rgba(15,15,15,.92)');line(tw,col,[7,5],.85);for(const [p,q] of [[pts[0],pts[1]],[pts[pts.length-1],pts[pts.length-2]]]){const dx=q[0]-p[0],dy=q[1]-p[1],d=Math.hypot(dx,dy)||1,nx=-dy/d,ny=dx/d,h=tw/2+6,bx=-dx/d*4,by=-dy/d*4;ctx.strokeStyle='#111';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(p[0]+nx*h+bx,p[1]+ny*h+by);ctx.lineTo(p[0]+nx*h,p[1]+ny*h);ctx.lineTo(p[0]-nx*h,p[1]-ny*h);ctx.lineTo(p[0]-nx*h+bx,p[1]-ny*h+by);ctx.stroke()}}
+    else{line(tw+12,'#b08a55');line(tw+12,'#5e4429',[2,3]);line(tw+3,'#2a2016');line(tw,col)}}
+  ctx.lineCap='round'}
+function runAt(x,y){if(!M||!M.ok||!M.dem)return null;const P=alignPoly(M,R());for(const u of structRuns(M,R())){if(u.t==='C')continue;const len=u.s1-u.s0,n=Math.max(2,Math.min(200,Math.ceil(len*ppk(R().nodes[0].lat)/6)));for(let q=0;q<=n;q++){const g=polyAt(P,u.s0+len*q/n),[sx,sy]=toS(g[0],g[1]);if(Math.hypot(sx-x,sy-y)<7)return u}}return null}
+
 /* ---------- geometry & model ---------- */
 function hav(a,b){const dl=(b.lat-a.lat)*RAD,dn=(b.lon-a.lon)*RAD,s=Math.sin(dl/2)**2+Math.cos(a.lat*RAD)*Math.cos(b.lat*RAD)*Math.sin(dn/2)**2;return 12742*Math.asin(Math.sqrt(s))}
 const minRad=(v,cant,def)=>11.8*v*v/(cant+def);
@@ -1343,7 +1364,7 @@ function calc(r){
     tun+=mix[2]*len;via+=mix[1]*len;maint+=T.maint*len*(s.tracks/2);
     o.segs.push({i,len,v:segV(i),tun:mix[2]*len,via:mix[1]*len,mix,src,pr,cost:raw*mult,req:minRad(segV(i),T.cant,tr.def)});
   }
-  o.tun=tun;o.via=via;o.structs=structList(o,r);for(const x of o.structs)cost.civil+=x.delta;
+  o.tun=tun;o.via=via;o.segAt=k=>segOf[Math.max(0,Math.min(K,k))];o.structs=structList(o,r);for(const x of o.structs)cost.civil+=x.delta;
   const stIdx=[];N.forEach((p,i)=>{if(p.station)stIdx.push(i)});
   const near=stIdx.map(i=>nearestCity(N[i]));
   const share={};stIdx.forEach((i,k)=>{if(N[i].station.pop==null&&near[k].d<60)share[near[k].c.name]=(share[near[k].c.name]||0)+1});
@@ -1469,6 +1490,7 @@ function draw(){
     ctx.setLineDash([]);
     for(const pass of [0,1])for(let i=1;i<N.length-1;i++){const g=G[i];if(!g.t)continue;const c=M.cv[i];ctx.strokeStyle=pass?(c.restricted?'#ff2a2a':TRACK[r.segs[i].track].col):'rgba(0,0,0,.75)';ctx.lineWidth=pass?(c.restricted?4.4:3.4):6.5;
       ctx.beginPath();ctx.moveTo(...g.p1);ctx.arcTo(g.p[0],g.p[1],g.p2[0],g.p2[1],g.Rp);ctx.lineTo(...g.p2);ctx.stroke()}
+    drawRuns(r);
     N.forEach((p,i)=>{const [x,y]=G[i].m,st=p.station,selq=UI.sel&&UI.sel.k==='node'&&UI.sel.i===i;
       ctx.lineWidth=2;ctx.strokeStyle='#000';ctx.fillStyle=selq?'#ffff00':'#fff';ctx.beginPath();
       if(!st)ctx.arc(x,y,selq?5:3.6,0,7);
@@ -1529,6 +1551,7 @@ function up(e){const [x,y]=loc(e);ptr.delete(e.pointerId);const d=drag;if(!d||pt
   if(d.moved){draw();return}
   if(UI.area&&areaClick(x,y,e))return;
   if(UI.tool==='draw'||e.metaKey||e.ctrlKey){addPoint(x,y);return}
+  const ru=!e.shiftKey&&UI.tool!=='draw'?runAt(x,y):null;if(ru&&ru.key){openStruct(ru.key);return}
   const si=hitSeg(x,y);
   if(e.shiftKey&&si>=0){const cur=selIds();UI.sel=mkSegs(cur.includes(si)?(cur.length>1?cur.filter(q=>q!==si):cur):cur.concat(si));openDlg('props');renderAll();return}
   if(si<0)for(let ri=0;ri<S.routes.length;ri++){const q=S.routes[ri];if(ri===S.active||q.hidden||q.nodes.length<2)continue;const P=q.nodes.map(n=>toS(n.lon,n.lat));for(let i=0;i<P.length-1;i++){const a=P[i],c=P[i+1],dx=c[0]-a[0],dy=c[1]-a[1],t=clamp(((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1),0,1);if(Math.hypot(a[0]+dx*t-x,a[1]+dy*t-y)<7){S.active=ri;UI.sel=null;commit();return}}}
@@ -1616,7 +1639,7 @@ function renderChrome(){const r=R();if($('gsp'))$('gsp').innerHTML=gsHTML();setT
   const L=[['img','Aerial imagery'],['land','Built-up land, airports and existing corridors'],['borders','State borders'],['roads','Highways and main roads'],['rails','Existing railroads'],['owners','Railroad owners'],['dens','Freight traffic density'],['amtrak','Amtrak routes'],['stations','Existing passenger stations'],['places','Place names']];
   $('layers').innerHTML=L.map(([k,l])=>{binds['ly_'+k]=v=>{S.layers[k]=v?1:0};return `<div><input type="checkbox" id="ly_${k}"${S.layers[k]?' checked':''}><label for="ly_${k}">${l}</label></div>`}).join('')
     +(S.layers.owners?`<div class="note" style="margin-top:4px">Railroad owners${LIVE?' (zoom in to load an area)':''}</div>`+[['NS'],['CSXT'],['UP'],['BNSF'],['CN'],['CPKC'],['AMTK'],['USG'],['zz']].map(([k])=>{const i=k==='zz'?['Regional, short line or other','#9be564']:ownInfo(k);return `<div style="background:#333;color:#fff;padding:1px 4px"><i class="sw" style="--c:${i[1]}"></i>${i[0]}</div>`}).join(''):'')+(S.layers.dens?`<div class="note" style="margin-top:4px">Freight traffic${LIVE?' (zoom in to load an area)':''}</div>`+DLAB.map((t,i)=>`<div style="background:#333;color:#fff;padding:1px 4px"><i class="sw" style="--c:${DCOL[i]};border-top-width:${Math.round(DWID[i])+1}px"></i>${t}</div>`).join(''):'')+(S.layers.stations?`<div style="background:#333;color:#fff;padding:1px 4px;margin-top:4px"><span style="color:#6ea8ff">■</span> Amtrak station &nbsp;<span style="color:#3fd07f">●</span> Commuter rail</div>`:'')+(S.layers.amtrak?`<div style="background:#333;color:#fff;padding:1px 4px;margin-top:4px"><i class="sw" style="--c:#6ea8ff;border-top-style:dashed"></i>Amtrak route</div>`:'')
-    +`<div class="note" style="margin-top:4px">Route colours</div>`+Object.values(TRACK).map(t=>`<div style="background:#333;color:#fff;padding:1px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${t.name}"><i class="sw" style="--c:${t.col};border-top-style:${t.dash?'dashed':'solid'}"></i>${t.name}</div>`).join('')+`<div style="background:#333;color:#fff;padding:1px 4px"><i class="sw" style="--c:#ff2a2a"></i>Curve that slows trains</div>`;
+    +`<div class="note" style="margin-top:4px">Route colours</div>`+Object.values(TRACK).map(t=>`<div style="background:#333;color:#fff;padding:1px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${t.name}"><i class="sw" style="--c:${t.col};border-top-style:${t.dash?'dashed':'solid'}"></i>${t.name}</div>`).join('')+`<div style="background:#333;color:#fff;padding:1px 4px"><i class="sw" style="--c:#ff2a2a"></i>Curve that slows trains</div><div style="background:#333;color:#fff;padding:2px 4px;display:flex;align-items:center;gap:5px"><i style="display:inline-block;width:20px;height:4px;background:#19d3ff;box-shadow:0 0 0 2px #202020,0 0 0 4px #fff"></i>Viaduct or bridge</div><div style="background:#333;color:#fff;padding:2px 4px;display:flex;align-items:center;gap:5px"><i style="display:inline-block;width:20px;height:0;border-top:3px dashed #19d3ff;box-shadow:0 0 0 3px #0f0f0f"></i>Tunnel</div><div style="background:#333;color:#fff;padding:2px 4px;display:flex;align-items:center;gap:5px"><i style="display:inline-block;width:20px;height:3px;background:#19d3ff;box-shadow:0 0 0 1px #2a2016,0 0 0 5px #b08a55"></i>Trench (cutting over 6 m deep)</div>`;
   $('sbar').innerHTML=`<span>${UI.tool==='draw'?'Click the map to add points. Click a place name to add a station there. Press Esc to stop.':'Drag to pan, scroll to zoom. Ctrl or ⌘ + click adds a point; Ctrl or ⌘ + drag boxes segments; Shift + click adds a segment to the selection.'}</span><span>${esc(getTrain(r.train).name)}</span><span>${IMP()?'Miles, mph, feet':'Kilometres, km/h, metres'}</span>`;
 }
 function search(){const q=$('q').value.trim().toLowerCase();if(!q){$('qres').innerHTML='';return}
