@@ -227,7 +227,8 @@ let UI={tool:'sel',sel:null,rtab:'stations',open:{},dpos:{},side:innerWidth>760,
 const KEY='alignment-lab-v3';
 try{const j=JSON.parse(localStorage.getItem(KEY)||'null'); if(j&&j.v===2&&j.routes&&j.routes.length){S=j;S.p=Object.assign({},DEF_P,S.p);S.layers=Object.assign({},DEF_L,S.layers)}}catch(e){}
 for(const q of S.routes)for(const n of q.nodes)if(n.station&&Math.abs(n.lat-34.9)<1e-9&&Math.abs(n.lon+82.22)<1e-9){n.lat=GSP[0];n.lon=GSP[1]}
-let hist=[],lastSnap=JSON.stringify(S);
+function migrateUpg(sc){if(!sc||sc.upgHS)return;for(const r of sc.routes||[])for(const g of r.segs||[])if(g.track==='upg'){if(g.vmax<=201)g.vmax=TRACK.upg.vcap;g.elec=true}sc.upgHS=1}
+migrateUpg(S);if(!S.sites)S.sites={};let hist=[],lastSnap=JSON.stringify(S);
 function commit(){const s=JSON.stringify(S); if(s!==lastSnap){hist.push(lastSnap); if(hist.length>60)hist.shift(); lastSnap=s; try{localStorage.setItem(KEY,s)}catch(e){}} renderAll()}
 const R=()=>S.routes[S.active];
 const getTrain=id=>Object.assign({id},TRAINS[id]||TRAINS.velaro,S.trainEdits[id]||{});
@@ -696,7 +697,7 @@ function areaFor(p){if(LIVE){const k=p.lat.toFixed(3)+'_'+p.lon.toFixed(3);for(c
 function areaNode(){const a=UI.area;if(!a)return null;const r=S.routes[a.ri];if(!r)return null;const i=r.nodes.findIndex(n=>n.station&&n.station.sid===a.sid);return i<0?null:{r,i,p:r.nodes[i],st:r.nodes[i].station}}
 function openArea(ri,i){const r=S.routes[ri],p=r&&r.nodes[i];if(!p||!p.station)return;UI.area={ri,sid:sidOf(p.station)};UI.psel=new Set();UI.asite=-1;UI.atool='pick';UI.dpoly=null;S.active=ri;fly(p.lat,p.lon,Math.max(view.k,19000));openDlg('area');commit()}
 function closeArea(){UI.area=null;UI.dpoly=null;delete UI.open.area;delete UI.open.a3d;renderAll()}
-const siteList=()=>{const a=areaNode();return a?(S.sites[a.st.sid]||(S.sites[a.st.sid]=[])):[]};
+const siteList=()=>{const a=areaNode();if(!S.sites)S.sites={};return a?(S.sites[a.st.sid]||(S.sites[a.st.sid]=[])):[]};
 // development model
 function siteGeom(s,c){const P=s.polys.map(r=>ringM(c,r));let a=0,cx=0,cy=0;for(const m of P){const q=areaM(m),ct=centM(m);a+=q;cx+=ct[0]*q;cy+=ct[1]*q}return {P,a,ct:a?[cx/a,cy/a]:[0,0]}}
 function siteCalc(s,ctx){const T=BT[s.type]||BT.mid,c=ctx?ctx.c:[s.polys[0][0][1],s.polys[0][0][0]],g=siteGeom(s,c),sf=g.a*10.7639,acres=g.a/4046.86,st=s.st!=null?s.st:T.st,cov=(s.cov!=null?s.cov:T.cov)/100;
@@ -715,7 +716,7 @@ function siteCalc(s,ctx){const T=BT[s.type]||BT.mid,c=ctx?ctx.c:[s.polys[0][0][1
   if(landSrc==='estimated'){const j=landIdx(c[0]+g.ct[1]/110570,c[1]+g.ct[0]/(111320*Math.cos(c[0]*RAD))),cl2=j>=0&&LAND?LAND.cls[j]:0,per={21:3e5,22:7e5,23:1.5e6,24:3.5e6}[cl2]||9e4;exist=acres*per;land=exist*(1+(S.p.acqp??20)/100)}
   const cost=hard+soft+pcost+land+demo,margin=value-cost,taxR=(S.p.taxr??1.05)/100,tax=value*taxR,inc=Math.max(0,value-exist)*taxR;
   return {T,g,sf,acres,st,cov,gfa,far:sf?gfa/sf:0,fa,units,rooms,residents,jobs,trips,transit:trips*[.3,.2,.1][ring],ring,d,need,supply,mode,fit,pcost,hard,soft,land,landSrc,demo,cost,value,margin,tax,inc,exist,h:st*(T.fh||3.5)}}
-function todAdd(st){const L=st&&st.sid&&S.sites[st.sid];if(!L||!L.length)return 0;let n=0;for(const s of L){const x=siteCalc(s,null);n+=x.residents+x.jobs*.6}return n*(S.p.todw??2)/1e6}
+function todAdd(st){const L=st&&st.sid&&(S.sites||{})[st.sid];if(!L||!L.length)return 0;let n=0;for(const s of L){const x=siteCalc(s,null);n+=x.residents+x.jobs*.6}return n*(S.p.todw??2)/1e6}
 function areaSummary(A,stM){const out=[0,1].map(()=>({pop:0,hu:0,par:0,val:0,known:0,bld:0,fl:0,acres:0,soft:0,use:{}}));
   for(const k of A.K){const d=Math.hypot(k.ct[0]-stM[0],k.ct[1]-stM[1]);for(let q=0;q<2;q++)if(d<RINGS[q]){out[q].pop+=k.pop;out[q].hu+=k.hu}}
   for(const p of A.P){const d=Math.hypot(p.ct[0]-stM[0],p.ct[1]-stM[1]);for(let q=0;q<2;q++)if(d<RINGS[q]){const o=out[q],ac=p.a/4046.86;o.par+=p.n;o.acres+=ac;if(p.land>=0){o.val+=(p.land+p.impr)*1000;o.known++}o.use[p.u]=(o.use[p.u]||0)+ac;if(isSoft(p))o.soft+=ac}}
@@ -811,12 +812,12 @@ function loadThree(){return THREEp||(THREEp=new Promise((res,rej)=>{if(window.TH
 function open3d(){UI.v3err='';openDlg('a3d');loadThree().then(()=>{if(V3)V3.key='';attach3d()}).catch(()=>{UI.v3err='The 3D library could not be loaded. It needs an internet connection.';renderDlgs()})}
 function dA3d(){return UI.v3err?`<div>${esc(UI.v3err)}</div>`:`<div id="v3host" style="height:460px;background:#bcd3e6;position:relative;overflow:hidden;touch-action:none"><div style="position:absolute;left:8px;top:8px;color:#234">Building the model…</div></div>
   <div class="row">${btn('v3_r','Reset view',()=>{if(V3){Object.assign(V3.orb,{az:-.7,el:.72,dist:1300,tx:0,tz:0});rr3()}})}${btn('v3_t','View from above',()=>{if(V3){Object.assign(V3.orb,{el:1.5,az:0,dist:1900});rr3()}})}${btn('v3_s','Street level',()=>{if(V3){Object.assign(V3.orb,{el:.08,dist:260});rr3()}})}</div>
-  ${chk('v3_e','Existing buildings',UI.v3ex!==false,v=>{UI.v3ex=v;if(V3)V3.key=''})}${chk('v3_sh','Sun shadows',UI.v3sh!==false,v=>{UI.v3sh=v;if(V3)V3.key=''})}
+  ${chk('v3_ed','Edit in 3D: drag route points, development buildings, yards and substations',!!UI.v3edit,v=>{UI.v3edit=v;if(V3)V3.key=''})}${chk('v3_e','Existing buildings',UI.v3ex!==false,v=>{UI.v3ex=v;if(V3)V3.key=''})}${chk('v3_sh','Sun shadows',UI.v3sh!==false,v=>{UI.v3sh=v;if(V3)V3.key=''})}
   <div class="note">Drag to orbit, right-drag or Shift + drag to pan, scroll to zoom. Proposed sites are coloured by building type; existing buildings are grey, from FEMA footprints and heights (FEMA understates the tallest towers, and where it has no height a typical one is used). Buildings on a development site are shown as demolished.</div>`}
 function rr3(){if(!V3||V3.raf)return;V3.raf=requestAnimationFrame(()=>{V3.raf=0;const o=V3.orb,c=V3.cam,ce=Math.cos(o.el);c.position.set(o.tx+o.dist*ce*Math.sin(o.az),Math.max(2,o.dist*Math.sin(o.el)),o.tz+o.dist*ce*Math.cos(o.az));c.lookAt(o.tx,0,o.tz);V3.r.render(V3.scene,c)})}
 function bind3d(el){let d=null;el.addEventListener('contextmenu',e=>e.preventDefault());
-  el.addEventListener('pointerdown',e=>{el.setPointerCapture(e.pointerId);d={x:e.clientX,y:e.clientY,pan:e.button===2||e.shiftKey}});
-  el.addEventListener('pointermove',e=>{if(!d)return;const dx=e.clientX-d.x,dy=e.clientY-d.y,o=V3.orb;d.x=e.clientX;d.y=e.clientY;
+  el.addEventListener('pointerdown',e=>{el.setPointerCapture(e.pointerId);if(UI.v3edit){const c=ctxV3();if(c&&e3Down(c,e))return}d={x:e.clientX,y:e.clientY,pan:e.button===2||e.shiftKey}});
+  el.addEventListener('pointermove',e=>{if(E3.drag){e3Move(e);return}if(!d)return;const dx=e.clientX-d.x,dy=e.clientY-d.y,o=V3.orb;d.x=e.clientX;d.y=e.clientY;
     if(d.pan){const s=o.dist/600,ca=Math.cos(o.az),sa=Math.sin(o.az);o.tx-=(dx*ca-dy*sa*0)*s+dy*sa*s;o.tz-=(-dx*sa)*s+dy*ca*s}else{o.az-=dx*.006;o.el=clamp(o.el+dy*.005,.03,1.55)}rr3()});
   el.addEventListener('pointerup',()=>{d=null});el.addEventListener('wheel',e=>{e.preventDefault();V3.orb.dist=clamp(V3.orb.dist*Math.exp(e.deltaY*.0012),40,4200);rr3()},{passive:false})}
 function attach3d(){const host=$('v3host');if(!host||!window.THREE)return;const T3=THREE;
@@ -826,7 +827,7 @@ function attach3d(){const host=$('v3host');if(!host||!window.THREE)return;const 
     V3={r,scene,cam,sun,orb:{az:-.7,el:.72,dist:1300,tx:0,tz:0},grp:null,key:''};bind3d(r.domElement)}
   if(V3.r.domElement.parentNode!==host){host.innerHTML='';host.appendChild(V3.r.domElement)}
   const w=host.clientWidth||700,h=host.clientHeight||460;V3.r.setSize(w,h);V3.cam.aspect=w/h;V3.cam.updateProjectionMatrix();
-  const a=areaNode();if(!a)return;const v=areaFor(a.p),key=JSON.stringify([a.p.lat,a.p.lon,a.st,S.sites[a.st.sid]||[],!!(v&&v.A),UI.v3ex,UI.v3sh,S.p.tpark]);
+  const a=areaNode();if(!a)return;const v=areaFor(a.p),key=JSON.stringify([a.p.lat,a.p.lon,a.st,(S.sites||{})[a.st.sid]||[],!!(v&&v.A),UI.v3ex,UI.v3sh,S.p.tpark,UI.v3edit,a.r.nodes.map(n=>[n.lat,n.lon]),a.r.fac||0,a.r.power||0]);
   if(key!==V3.key){V3.key=key;build3d(a,v&&v.A)}rr3()}
 function build3d(a,A){const T3=THREE,sc=V3.scene;if(V3.grp){sc.remove(V3.grp);V3.grp.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{if(m.map)m.map.dispose();m.dispose()})}})}
   const g=new T3.Group();V3.grp=g;sc.add(g);const p=a.p,kx=111320*Math.cos(p.lat*RAD),ky=110570,L=(lon,lat)=>[(lon-p.lon)*kx,-(lat-p.lat)*ky],half=1300;
@@ -845,14 +846,16 @@ function build3d(a,A){const T3=THREE,sc=V3.scene;if(V3.grp){sc.remove(V3.grp);V3
       for(let i=0;i<P.length;i++){const q=P[i],r=P[(i+1)%P.length];pos.push(q[0],y0,q[1],r[0],y0,r[1],r[0],y1,r[1],q[0],y0,q[1],r[0],y1,r[1],q[0],y1,q[1])}
       const v2=P.map(q=>new T3.Vector2(q[0],q[1]));let tri=[];try{tri=T3.ShapeUtils.triangulateShape(v2,[])}catch(e){}for(const t of tri)for(const k of t)pos.push(P[k][0],y1,P[k][1])}
     if(!pos.length)return null;const geo=new T3.BufferGeometry();geo.setAttribute('position',new T3.Float32BufferAttribute(pos,3));geo.computeVertexNormals();const m=new T3.Mesh(geo,new T3.MeshLambertMaterial({color:col,side:T3.DoubleSide}));m.castShadow=cast;m.receiveShadow=true;g.add(m);return m};
-  const sites=S.sites[a.st.sid]||[],siteRings=sites.flatMap(s=>s.polys.map(r=>r.map(q=>L(q[0],q[1]))));
+  const sites=(S.sites||{})[a.st.sid]||[],siteRings=sites.flatMap(s=>s.polys.map(r=>r.map(q=>L(q[0],q[1]))));
   if(A&&UI.v3ex!==false){const items=[];for(const b of A.B){const P=b.r.map(q=>L(q[0],q[1]));let cx=0,cz=0;for(const q of P){cx+=q[0];cz+=q[1]}cx/=P.length;cz/=P.length;if(Math.abs(cx)>half||Math.abs(cz)>half)continue;if(siteRings.some(R2=>inPoly(cx,cz,R2)))continue;items.push({P,h:b.h})}merge(items,0xd9d6cf,UI.v3sh!==false)}
   // proposed development
-  for(const s of sites){const T=BT[s.type]||BT.mid,st=s.st!=null?s.st:T.st,cov=(s.cov!=null?s.cov:T.cov)/100,fh=T.fh||3.5,col=new T3.Color(T.col).getHex();
+  sites.forEach((s,si)=>{const before=g.children.length;{const T=BT[s.type]||BT.mid,st=s.st!=null?s.st:T.st,cov=(s.cov!=null?s.cov:T.cov)/100,fh=T.fh||3.5,col=new T3.Color(T.col).getHex();
     for(const r of s.polys){const P=r.map(q=>L(q[0],q[1]));let cx=0,cz=0;for(const q of P){cx+=q[0];cz+=q[1]}cx/=P.length;cz/=P.length;const sh=f=>P.map(q=>[cx+(q[0]-cx)*f,cz+(q[1]-cz)*f]);
       if(!T.st){merge([{P,h:s.type==='park'?.6:.25}],s.type==='park'?0x4caf50:0x9a9a9a,false);continue}
       if(st>10&&s.type!=='garage'){const pod=Math.min(.92,cov+.3);merge([{P:sh(Math.sqrt(pod)),h:3*fh}],col,true);merge([{P:sh(Math.sqrt(cov*.6)),h:(st-3)*fh,y0:3*fh}],col,true)}
       else{const m=merge([{P:sh(Math.sqrt(Math.min(cov,.97))),h:st*fh}],col,true);if(m&&st>1){const e=new T3.LineSegments(new T3.EdgesGeometry(m.geometry,30),new T3.LineBasicMaterial({color:0x222222}));g.add(e)}}}}
+    const sg=new T3.Group();sg.userData={kind:'site',i:si};for(const ch of g.children.slice(before))sg.add(ch);g.add(sg)});
+  infra3dV3(g,a,L,half);if(UI.v3edit){const sgs=g.children.filter(c=>c.userData.kind==='site');for(const c of sgs)V3.pick.add(c)}
   // rings
   for(const rm of RINGS){const pts=[];for(let k=0;k<=96;k++){const t=k/96*Math.PI*2;pts.push(new T3.Vector3(Math.cos(t)*rm,1.2,Math.sin(t)*rm))}g.add(new T3.Line(new T3.BufferGeometry().setFromPoints(pts),new T3.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.85})))}
   // the line and the station
@@ -1068,7 +1071,7 @@ function dSim(){const r=R(),m=M,tr=m.tr,TM=tModel(r.train),S0=UI.sim;if(UI.v4err
   if(S0.mode==='ride'){h+=`<div class="row">${btn('sm_p',S0.play?'Pause':'Play',()=>{S0.play=!S0.play;if(S0.play)simLoop();renderDlgs()})}${btn('sm_0','Back to the start',()=>{S0.T=0;simFrame()})}${[1,5,20,60,180].map(k=>btn('sm_x'+k,k+'×',()=>{S0.rate=k;renderDlgs()},S0.rate===k?'on':'')).join('')}</div>
     <div class="row">${[['chase','Chase'],['side','Lineside'],['cab','Driver\'s view'],['top','From above']].map(([k,l])=>btn('sm_c'+k,l,()=>{S0.cam=k;simFrame();renderDlgs()},S0.cam===k?'on':'')).join('')}${sel('sm_pat','Stopping pattern',S0.pat,[['express','Express'],['local','All stops']],v=>{S0.pat=v;S0.T=0;if(V4)V4.key=''})}</div>
     <input type="range" id="sm_pos" min="0" max="1000" value="0" style="width:100%" aria-label="Position along the route">`}
-  else{const st=r.nodes.map((n,i)=>[n,i]).filter(([n])=>n.station);h+=(st.length?sel('sm_at','Stand the train at',r.nodes[UI.sim.at]&&r.nodes[UI.sim.at].station?UI.sim.at:st[0][1],st.map(([n,i])=>[i,n.station.name]),v=>{UI.sim.at=+v;if(V4)V4.key=''}):'')+`<div class="note">Drag to orbit, scroll to zoom. The train stands on your route at its real location, over aerial imagery and terrain.</div>`}
+  else{const st=r.nodes.map((n,i)=>[n,i]).filter(([n])=>n.station);h+=(st.length?sel('sm_at','Stand the train at',r.nodes[UI.sim.at]&&r.nodes[UI.sim.at].station?UI.sim.at:st[0][1],st.map(([n,i])=>[i,n.station.name]),v=>{UI.sim.at=+v;if(V4)V4.key=''}):'')+``+(()=>{const L=[];(r.fac||[]).forEach((f,i)=>L.push(['f'+i,FAC[f.t].name+' · '+fCh(f.s)]));if(M.power)M.power.subs.forEach((q,i)=>L.push(['s'+i,'Substation '+(i+1)+' · '+fCh(q.s)]));return L.length?sel('sm_go','Go to',UI.sim.go||'',[['','A station (above)'],...L],v=>{UI.sim.go=v;if(V4)V4.key=''}):''})()+chk('sm_ed','Edit in 3D: drag the orange route points, yards and substations',!!UI.sim.edit,v=>{UI.sim.edit=v;if(V4)V4.key=''})+`<div class="note">Drag to orbit, scroll to zoom. ${UI.sim.edit?'Drag an orange point to reshape the line (yellow points are stations), or a yard or substation to move it along the line. Click one to edit its details. Undo works as on the map.':'The train stands on your route at its real location, over aerial imagery and terrain.'}</div>`}
   const pr=tr.power/tr.mass;h+=ro([['Train',esc(tr.name)],['Formation',`${TM.cars} cars, ${n0(tr.len)} m long${TM.deck===2?', double deck':''}`],['Seats',n0(tr.seats)],['Top speed',fV(tr.vmax)],['Power',n0(tr.power)+' kW · '+pr.toFixed(1)+' kW per tonne'],['Starting acceleration',tr.a0+' m/s²'],['Cant deficiency',tr.def+' mm'],['Minimum curve at top speed',fR(minRad(Math.min(tr.vmax,360),170,tr.def))],['Steepest grade',tr.grade+'%']])+`<div class="note">${CUSTOM[r.train]&&CUSTOM[r.train].obj?'Showing your own model for this train.':'Built-in models are simplified shapes to show proportions, not exact replicas. You can load your own below.'}</div>`+customPane(r.train)+(UI.cmMsg?`<div><b>${esc(UI.cmMsg)}</b></div>`:'');return h}
 document.addEventListener('input',e=>{if(e.target.id==='sm_pos'&&V4&&V4.sim){UI.sim.T=+e.target.value/1000*V4.sim.tEnd;simFrame()}});
 function simData(r,m,pat){const P=m.pat[pat]||m.pat.express,K=m.K,ds=m.ds,v=P.v,tA=new Float64Array(K+1),tD=new Float64Array(K+1),stopK=new Map();
@@ -1083,9 +1086,9 @@ function simState(sd,T){const K=sd.K;let lo=0,hi=K;while(lo<hi){const mid=(lo+hi
 function attachSim(){const host=$('v4host');if(!host||!window.THREE)return;const T3=THREE;
   if(!V4){const r=new T3.WebGLRenderer({antialias:true});r.setPixelRatio(Math.min(2,window.devicePixelRatio||1));r.shadowMap.enabled=true;const scene=new T3.Scene(),cam=new T3.PerspectiveCamera(50,1.6,.5,9000);
     scene.add(new T3.HemisphereLight(0xffffff,0x5d6b48,.85));const sun=new T3.DirectionalLight(0xfff2de,.75);sun.position.set(-300,500,200);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-150,right:150,top:150,bottom:-150,near:10,far:1500});sun.shadow.bias=-.0006;scene.add(sun);scene.add(sun.target);
-    V4={r,scene,cam,sun,key:'',orb:{az:.7,el:.25,dist:60}};const el=r.domElement;let d=null;el.addEventListener('pointerdown',e=>{el.setPointerCapture(e.pointerId);d={x:e.clientX,y:e.clientY}});el.addEventListener('pointermove',e=>{if(!d||UI.sim.mode!=='view')return;V4.orb.az-=(e.clientX-d.x)*.006;V4.orb.el=clamp(V4.orb.el+(e.clientY-d.y)*.005,.02,1.5);d={x:e.clientX,y:e.clientY};simFrame()});el.addEventListener('pointerup',()=>{d=null});el.addEventListener('wheel',e=>{e.preventDefault();if(UI.sim.mode==='view'){V4.orb.dist=clamp(V4.orb.dist*Math.exp(e.deltaY*.0012),15,2500);simFrame()}},{passive:false})}
+    V4={r,scene,cam,sun,key:'',orb:{az:.7,el:.25,dist:60}};const el=r.domElement;let d=null;el.addEventListener('pointerdown',e=>{el.setPointerCapture(e.pointerId);if(UI.sim.mode==='view'&&UI.sim.edit){const c=ctxV4();if(c&&e3Down(c,e))return}d={x:e.clientX,y:e.clientY}});el.addEventListener('pointermove',e=>{if(E3.drag){e3Move(e);return}if(!d||UI.sim.mode!=='view')return;V4.orb.az-=(e.clientX-d.x)*.006;V4.orb.el=clamp(V4.orb.el+(e.clientY-d.y)*.005,.02,1.5);d={x:e.clientX,y:e.clientY};simFrame()});el.addEventListener('pointerup',()=>{d=null});el.addEventListener('wheel',e=>{e.preventDefault();if(UI.sim.mode==='view'){V4.orb.dist=clamp(V4.orb.dist*Math.exp(e.deltaY*.0012),15,2500);simFrame()}},{passive:false})}
   if(V4.r.domElement.parentNode!==host){host.appendChild(V4.r.domElement)}const w=host.clientWidth||760,h=host.clientHeight||420;V4.r.setSize(w,h);V4.cam.aspect=w/h;V4.cam.updateProjectionMatrix();
-  const r=R(),cm=CUSTOM[r.train],key=JSON.stringify([cm?[cm.name,cm.mode,cm.cars,cm.scale,cm.lift,cm.rot,cm.flipLast,!!cm.obj]:0,UI.sim.mode,r.train,UI.sim.pat,UI.sim.at,S.routes.indexOf(r),M.L,M.K,demVer]);if(key!==V4.key){V4.key=key;buildSim()}simFrame()}
+  const r=R(),cm=CUSTOM[r.train],key=JSON.stringify([UI.sim.go||'',UI.sim.edit,r.fac||0,r.power||0,r.nodes.map(n=>[n.lat,n.lon]),cm?[cm.name,cm.mode,cm.cars,cm.scale,cm.lift,cm.rot,cm.flipLast,!!cm.obj]:0,UI.sim.mode,r.train,UI.sim.pat,UI.sim.at,S.routes.indexOf(r),M.L,M.K,demVer]);if(key!==V4.key){V4.key=key;buildSim()}simFrame()}
 function clearGroup(sc,g){if(!g)return;sc.remove(g);g.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(x=>{if(x.map)x.map.dispose();x.dispose()})})}
 function buildSim(){const T3=THREE,sc=V4.scene;clearGroup(sc,V4.world);clearGroup(sc,V4.train);V4.world=new T3.Group();sc.add(V4.world);V4.chunkAt=null;const r=R();
   V4.train=buildCustomTrain(r.train)||buildTrain(T3,r.train);if(CUSTOM[r.train]&&!CUSTOM[r.train].obj&&!CUSTOM[r.train].err)ensureCustom(r.train).then(()=>{if(V4){V4.key='';attachSim()}});sc.add(V4.train);sc.background=new T3.Color(0xa9c6de);sc.fog=new T3.Fog(0xa9c6de,UI.sim.mode==='view'?400:900,UI.sim.mode==='view'?1600:4200);
@@ -1094,7 +1097,7 @@ function buildSim(){const T3=THREE,sc=V4.scene;clearGroup(sc,V4.world);clearGrou
     else{const bal=new T3.Mesh(new T3.BoxGeometry(800,.5,4.2),new T3.MeshLambertMaterial({color:0x8a8070}));bal.position.y=-.25;bal.receiveShadow=true;w.add(bal);for(const z of [-.7175,.7175]){const rl=new T3.Mesh(new T3.BoxGeometry(800,.18,.08),new T3.MeshLambertMaterial({color:0x666666}));rl.position.set(0,.09,z);w.add(rl)}
       const sl=new T3.InstancedMesh(new T3.BoxGeometry(.25,.18,2.6),new T3.MeshLambertMaterial({color:0x9a958c}),1334),mm=new T3.Matrix4();for(let i=0;i<1334;i++){mm.makeTranslation(-400+i*.6,.02,0);sl.setMatrixAt(i,mm)}w.add(sl)}
     V4.train.position.x=V4.train.userData.total/2;V4.train.rotation.y=0;V4.train.children.forEach(c=>{c.position.y=0;c.rotation.y=0})}
-  else{V4.sd=simData(r,M,UI.sim.mode==='view'?'express':UI.sim.pat);V4.sim=V4.sd;V4.train.position.set(0,0,0);V4.train.children.forEach(c=>c.position.y=0);sc.fog=new T3.Fog(0xa9c6de,1200,5200);const tot=V4.train.userData.total,L=M.L*1000,ni=r.nodes[UI.sim.at]&&r.nodes[UI.sim.at].station?UI.sim.at:r.nodes.findIndex(n=>n.station);V4.viewS=clamp((ni>=0?M.chain[ni]*1000:0)+tot/2,tot+10,Math.max(tot+10,L-10));if(UI.sim.mode==='view'){const h=simHead(V4.sd,V4.viewS-18);Object.assign(V4.orb,{az:Math.atan2(h.hx,-h.hz)+.65,el:.12,dist:55})}}}
+  else{V4.sd=simData(r,M,UI.sim.mode==='view'?'express':UI.sim.pat);V4.sim=V4.sd;V4.train.position.set(0,0,0);V4.train.children.forEach(c=>c.position.y=0);sc.fog=new T3.Fog(0xa9c6de,1200,5200);const tot=V4.train.userData.total,L=M.L*1000,ni=r.nodes[UI.sim.at]&&r.nodes[UI.sim.at].station?UI.sim.at:r.nodes.findIndex(n=>n.station);let s0=ni>=0?M.chain[ni]*1000:0;const gv=UI.sim.go;if(gv){const k=+gv.slice(1);if(gv[0]==='f'&&r.fac&&r.fac[k])s0=r.fac[k].s*1000-150;if(gv[0]==='s'&&M.power&&M.power.subs[k])s0=M.power.subs[k].s*1000-150}V4.viewS=clamp(s0+tot/2,tot+10,Math.max(tot+10,L-10));if(UI.sim.mode==='view'){const h=simHead(V4.sd,V4.viewS-18);Object.assign(V4.orb,UI.sim.go?{az:Math.atan2(h.hx,-h.hz)+1.1,el:.55,dist:420}:{az:Math.atan2(h.hx,-h.hz)+.65,el:.12,dist:55})}}}
 function buildChunk(s0){const T3=THREE,sd=V4.sd,r=R(),w=V4.world;clearGroup(V4.scene,w);V4.world=new T3.Group();V4.scene.add(V4.world);const W=V4.world,o=simAt(sd,s0);V4.org=o;V4.chunkAt=s0;V4.patch=null;V4.patchAt=null;
   const a=Math.max(0,s0-2500),b=Math.min(sd.K*sd.ds*1000,s0+4500),step=25,N=Math.max(2,Math.floor((b-a)/step)),L=(p)=>[p.x-o.x,p.y-o.y,p.z-o.z];
   const ground=[],gcol=[],gidx=[],gll=[],bed=[],bidx=[],offs=[-1500,-500,-150,-60,-14,-6,6,14,60,150,500,1500];let rowsN=0;
@@ -1118,6 +1121,7 @@ function buildChunk(s0){const T3=THREE,sd=V4.sd,r=R(),w=V4.world;clearGroup(V4.s
   im(new T3.CylinderGeometry(7,7,10.5,20,1,true,0,Math.PI),new T3.MeshLambertMaterial({color:0x3d3a36,side:T3.BackSide}),tun,(v,ps,q,sc)=>{ps.set(v[0],v[1],v[2]);q.setFromEuler(new T3.Euler(0,-v[3],Math.PI/2,'YXZ'));sc.set(1,1,1)});
   if(r.segs.some(g=>g.elec))im(new T3.BoxGeometry(.3,7.5,.3),new T3.MeshLambertMaterial({color:0x8c8c8c}),mast.flatMap(v=>[[v[0],v[1],v[2]],[v[3],v[1],v[4]]]),(v,ps,q,sc)=>{ps.set(v[0],v[1]+3.75,v[2]);q.identity();sc.set(1,1,1)});
   if(false)im(new T3.ConeGeometry(2.2,1,7),new T3.MeshLambertMaterial({color:0x2f5a2a}),trees,(v,ps,q,sc)=>{ps.set(v[0],v[1]+v[3]/2,v[2]);q.identity();sc.set(v[3]/6,v[3],v[3]/6)});
+  infra3dV4(a,b);
   for(const [k,st] of sd.stopK){const s=k*sd.ds*1000;if(s<a-300||s>b+300)continue;const node=r.nodes.find(n=>n.station&&n.station.name===st.name),pl=node?node.station.platLen:300;for(let t=-pl/2;t<pl/2;t+=20){const p=simAt(sd,s+t),h=simHead(sd,s+t),nx=-h.hz,nz=h.hx,[x,y,z]=L(p);for(const sd2 of [-1,1]){const m=new T3.Mesh(new T3.BoxGeometry(20,1.1,6),new T3.MeshLambertMaterial({color:0xd7d1bf}));m.position.set(x+nx*sd2*7.5,y+.55,z+nz*sd2*7.5);m.rotation.y=-Math.atan2(h.hz,h.hx);m.receiveShadow=true;W.add(m);if(Math.abs(t)<pl*.35){const c=new T3.Mesh(new T3.BoxGeometry(20,.3,6.5),new T3.MeshLambertMaterial({color:0xb8c4cc,transparent:true,opacity:.4}));c.position.set(x+nx*sd2*7.5,y+5.2,z+nz*sd2*7.5);c.rotation.y=m.rotation.y;W.add(c)}}}}}
 function camAbove(cam,lookY){const sd=V4.sd,o=V4.org;if(!sd||!o)return;const lon=sd.lon0+(cam.position.x+o.x)/sd.kx,lat=sd.lat0-(cam.position.z+o.z)/sd.ky,e=elevAt(lat,lon);if(e!=null){const min=e-o.y+4;if(cam.position.y<min)cam.position.y=min}}
 
@@ -1162,8 +1166,8 @@ function structList(o,r){const D=o.dem,out=[];if(!D)return out;const K=o.K,ds=o.
       const li=landIdx(o.lat[mid],o.lon[mid]);wet=t===1&&li>=0&&LAND&&WET(LAND.cls[li]);const kind=t===1?'V':'T',key=kind+Math.round((s0+len/2)*10),ov=(r.structs||{})[key]||{},seg=r.segs[si],T=TRACK[seg.track]||TRACK.hsl,tf=seg.tracks===1?.65:seg.tracks===4?1.75:seg.tracks===3?1.4:1;
       const type=ov.type||(t===1?(wet&&len>.6?'truss':'box'):(mc<15&&len<.8?'cc':'tbm2')),spec=t===1?VTYPE[type]:TTYPE[type],span=t===1?(ov.span||spec[1]):0,dia=t===2?(ov.dia||spec[1]):0;
       let rate=spec[2];if(t===1&&type!=='fill')rate*=1+Math.max(0,mh-12)/40;if(t===2)rate*=1+Math.max(0,mc-30)/300;if(t===2&&dia&&spec[1])rate*=Math.pow(dia/spec[1],1.4);
-      const base=t===1?CIV[1]*(wet?1.6:1):CIV[2],delta=(rate-base)*len*T.civ*tf,v=o.segs[si]?o.segs[si].v:o.tr.vmax;
-      out.push({kind,key,name:(t===1?(wet?'Water crossing ':'Viaduct '):'Tunnel ')+(t===1?++nv:++nt),k0:k,k1:e,s0,s1,len,mh,mc,wet,si,type,span,dia,rate,cost:rate*len*T.civ*tf,delta,v,lat:o.lat[mid],lon:o.lon[mid]})}
+      const base=t===1?CIV[1]*(wet?1.6:1):CIV[2],delta=(rate-base)*len*(T.civ||1)*tf,v=o.segs[si]?o.segs[si].v:o.tr.vmax;
+      out.push({kind,key,name:(t===1?(wet?'Water crossing ':'Viaduct '):'Tunnel ')+(t===1?++nv:++nt),k0:k,k1:e,s0,s1,len,mh,mc,wet,si,type,span,dia,rate,cost:rate*len*(T.civ||1)*tf,delta,v,lat:o.lat[mid],lon:o.lon[mid]})}
     k=e+1}return out}
 function structChecks(x,tr){const C=[],add=(l,t)=>C.push([l,t]);if(x.kind==='V'){
     if(x.type==='fill'&&x.mh>12)add('bad',`An embankment ${n0(x.mh)} m high would be very wide and take a lot of land; a viaduct is usually cheaper above about 12 m.`);
@@ -1235,7 +1239,7 @@ function applyTips(){for(const k in TIPS){const el=$(k);if(el)el.title=TIPS[k]}}
 // detect segments that sit on an existing railway and mark them as upgraded corridors
 function onRail(a,b){if(!VEC)return false;let hit=0;for(const f of [.2,.5,.8]){const p={lat:a.lat+(b.lat-a.lat)*f,lon:a.lon+(b.lon-a.lon)*f};if(nearestOnLines(p,'rail',.045)||nearestIn(AMTK,p,.045))hit++}return hit>=2}
 function detectTracks(r,lo,hi,quiet){r=r||R();lo=lo||0;hi=hi==null?r.segs.length-1:hi;let n=0,km=0;for(let i=lo;i<=hi;i++){const g=r.segs[i],a=r.nodes[i],b=r.nodes[i+1];if(!g||!a||!b)continue;const nb=TRACK[g.track]&&TRACK[g.track].nb&&g.track!=='maglev';
-    if(nb&&onRail(a,b)){g.track='upg';g.vmax=Math.min(g.vmax,TRACK.upg.vcap);g.elec=true;n++;km+=hav(a,b)}}if(!quiet){UI.detMsg=n?`${n} segment${n>1?'s':''} (${fD(km,1)}) sit on an existing railway and are now shown as existing corridor upgraded to high-speed standards.`:'No new-build segments sit on an existing railway.';commit()}return n}
+    if(nb&&onRail(a,b)){g.track='upg';g.vmax=Math.max(Math.min(g.vmax,TRACK.upg.vcap),250);g.elec=true;n++;km+=hav(a,b)}}if(!quiet){UI.detMsg=n?`${n} segment${n>1?'s':''} (${fD(km,1)}) sit on an existing railway and are now shown as existing corridor upgraded to high-speed standards.`:'No new-build segments sit on an existing railway.';commit()}return n}
 
 /* ---------- speed limits: manual zones and consistent-speed suggestions ---------- */
 function speedChanges(lim){let n=0;for(let k=1;k<lim.length;k++)if(Math.abs(lim[k]-lim[k-1])>3)n++;return n}
@@ -1325,6 +1329,52 @@ function dPwr(){const r=R(),m=M;if(!m.ok)return '<div>Draw a route first.</div>'
    <div class="row">${btn('fy_re','Replan automatically',()=>{autoFac(r,m);commit()})}</div>
    <div class="note">Yards and depots are drawn beside the line at their position (click one on the map to select it). Stabling places count trains that fit end to end on each stabling track (${n0(tl)} m per train). Side is in the direction of travel.</div>`;return h}
 
+/* ---------- substations, yards and editing in the 3D views ---------- */
+function nearestS(m,r,lat,lon){const P=alignPoly(m,r);let best=null;for(let i=0;i<P.length-1;i++){const a=P[i],b=P[i+1],kx=111320*Math.cos(a[1]*RAD),ky=110570,bx=(b[0]-a[0])*kx,by=(b[1]-a[1])*ky,px=(lon-a[0])*kx,py=(lat-a[1])*ky,L2=bx*bx+by*by||1,t=clamp((px*bx+py*by)/L2,0,1),dx=px-bx*t,dy=py-by*t,d=Math.hypot(dx,dy);
+  if(!best||d<best.d){const l=Math.sqrt(L2),h=[bx/l,by/l],rt=[h[1],-h[0]];best={d,s:a[2]+(b[2]-a[2])*t,side:(dx*rt[0]+dy*rt[1])>=0?1:-1}}}return best}
+function yard3D(T3,f,i,place){const F=FAC[f.t],G=facGeom(f),g=geoAt(M,R(),f.s,f.side,(f.off||50)+G.W/2),grp=new T3.Group(),hw=G.W/2,box=(l,h,w,col,x,y,z)=>{const m=new T3.Mesh(new T3.BoxGeometry(l,h,w),new T3.MeshLambertMaterial({color:col}));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;grp.add(m);return m};
+  box(G.L,.5,G.W,new T3.Color(F.col).lerp(new T3.Color('#9a9a8a'),.6).getHex(),0,.25,0);
+  for(let t=0;t<f.tracks;t++)box(f.len,.25,2.6,0x4a4038,0,.6,-hw+4+t*5.5);
+  if(F.bld){const bh=f.t==='heavy'?16:f.t==='fuel'?5:10;box(G.L*.6,bh,F.bld-6,0xdedad2,0,bh/2+.5,hw-F.bld/2-1.5);box(G.L*.6+.6,.6,F.bld-5.4,new T3.Color(F.col).getHex(),0,bh+.8,hw-F.bld/2-1.5)}
+  if(f.t==='fuel')for(let k=0;k<2;k++){const c=new T3.Mesh(new T3.CylinderGeometry(3,3,6,16),new T3.MeshLambertMaterial({color:0xe0e0e0}));c.position.set(-G.L/4+k*8,3.5,hw-4);grp.add(c)}
+  const lab=tag3D(T3,F.name,F.col,30);grp.add(lab);grp.position.copy(place(g.lon,g.lat,f.s));grp.rotation.y=Math.atan2(g.h[1],g.h[0]);grp.userData={kind:'fac',i};return grp}
+function sub3D(T3,q,i,place){const g=geoAt(M,R(),q.s,1,70),grp=new T3.Group(),box=(l,h,w,col,x,y,z)=>{const m=new T3.Mesh(new T3.BoxGeometry(l,h,w),new T3.MeshLambertMaterial({color:col}));m.position.set(x,y,z);m.castShadow=true;grp.add(m);return m};
+  box(44,.4,30,0xa7a49a,0,.2,0);for(const z of [-15,15])box(44,2.2,.15,0x777777,0,1.3,z);for(const x of [-22,22])box(.15,2.2,30,0x777777,x,1.3,0);
+  for(const x of [-10,4])box(7,5,5,0x4e5b4a,x,2.9,-4);box(12,4,8,0xd8d4ca,12,2.4,8);
+  for(const x of [-16,-2,12]){box(.5,12,.5,0x8c8c8c,x,6.4,-12);box(.5,12,.5,0x8c8c8c,x,6.4,4)}box(32,.5,.5,0x8c8c8c,-2,12.2,-12);box(32,.5,.5,0x8c8c8c,-2,12.2,4);
+  const top=new T3.Mesh(new T3.BoxGeometry(6,.6,6),new T3.MeshBasicMaterial({color:q.over?0xff4444:0xffd400}));top.position.set(-3,13,-4);grp.add(top);
+  grp.add(tag3D(T3,'Substation '+(i+1)+' · '+n0(q.mva)+' MVA',q.over?'#ff4444':'#ffd400',26));grp.position.copy(place(g.lon,g.lat,q.s));grp.rotation.y=Math.atan2(g.h[1],g.h[0]);grp.userData={kind:'sub',i};return grp}
+function tag3D(T3,text,col,y){const c=document.createElement('canvas');c.width=512;c.height=96;const g=c.getContext('2d');g.font='bold 40px Tahoma,sans-serif';const w=Math.min(500,g.measureText(text).width+30);g.fillStyle='rgba(0,0,0,.7)';g.fillRect((512-w)/2,14,w,64);g.fillStyle=col;g.fillRect((512-w)/2,14,10,64);g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';g.fillText(text,256,47);const t=new T3.CanvasTexture(c),sp=new T3.Sprite(new T3.SpriteMaterial({map:t,depthTest:false,transparent:true}));sp.scale.set(64,12,1);sp.position.y=y;sp.renderOrder=6;return sp}
+function node3D(T3,n,i,pos){const st=!!n.station,m=new T3.Mesh(new T3.SphereGeometry(st?7:5,16,12),new T3.MeshBasicMaterial({color:st?0xffeb3b:0xff7a1a,transparent:true,opacity:.92,depthTest:false}));m.renderOrder=5;m.position.copy(pos);const stick=new T3.Mesh(new T3.CylinderGeometry(.5,.5,pos.y+50,6),new T3.MeshBasicMaterial({color:st?0xffeb3b:0xff7a1a,depthTest:false}));stick.position.y=-(pos.y+50)/2;stick.renderOrder=5;m.add(stick);m.userData={kind:'node',i};return m}
+// the editor: shared by the 3D ride/train view (V4) and the station-area model (V3)
+const E3={drag:null};
+function e3Ray(ctx,e){const T3=THREE,el=ctx.el,b=el.getBoundingClientRect(),v=new T3.Vector2((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1),rc=new T3.Raycaster();rc.setFromCamera(v,ctx.cam);return rc}
+function e3Down(ctx,e){if(!ctx.pick||e.button===2||e.shiftKey)return false;const rc=e3Ray(ctx,e),top=h=>{let o=h.object;while(o&&!o.userData.kind)o=o.parent;return o},hits=rc.intersectObjects(ctx.pick.children,true).filter(h=>!h.object.isSprite),o=(hits.map(top).find(q=>q&&q.userData.kind==='node'))||(hits[0]&&top(hits[0]));if(!o)return false;
+  const T3=THREE,plane=new T3.Plane(new T3.Vector3(0,1,0),-o.position.y),pt=new T3.Vector3();if(!rc.ray.intersectPlane(plane,pt))return false;E3.drag={ctx,o,plane,start:pt.clone(),o0:o.position.clone(),moved:false};E3.sel={ctx:ctx.name,ud:o.userData};ctx.el.style.cursor='grabbing';return true}
+function e3Move(e){const D=E3.drag;if(!D)return false;const rc=e3Ray(D.ctx,e),pt=new THREE.Vector3();if(rc.ray.intersectPlane(D.plane,pt)){D.o.position.x=D.o0.x+pt.x-D.start.x;D.o.position.z=D.o0.z+pt.z-D.start.z;if(pt.distanceTo(D.start)>.5)D.moved=true;D.ctx.render()}return true}
+function e3Up(){const D=E3.drag;if(!D)return false;E3.drag=null;D.ctx.el.style.cursor='';const ud=D.o.userData,r=R();if(!D.moved){if(ud.kind==='fac'){UI.facSel=ud.i;UI.ptab='yards';openDlg('pwr')}else if(ud.kind==='sub'){UI.ptab='power';openDlg('pwr')}else if(ud.kind==='node'){UI.sel={k:'node',i:ud.i};openDlg('props')}else if(ud.kind==='site'){UI.asite=ud.i;UI.atab='sites';openDlg('area')}renderAll();return true}
+  const g=D.ctx.toGeo(D.o.position.x,D.o.position.z);
+  if(ud.kind==='node'){const p=r.nodes[ud.i];if(p){p.lat=g.lat;p.lon=g.lon;delete p.rr;syncShared(p)}}
+  else if(ud.kind==='fac'){const f=r.fac&&r.fac[ud.i];if(f){const n=nearestS(M,r,g.lat,g.lon),G=facGeom(f);f.s=+clamp(n.s,0,M.L).toFixed(3);f.side=n.side;f.off=Math.round(Math.max(10,n.d-G.W/2))}}
+  else if(ud.kind==='sub'){const P=r.power||(r.power={}),L=M.power.subs.map(z=>z.s),n=nearestS(M,r,g.lat,g.lon);L[ud.i]=+n.s.toFixed(3);P.subs=L}
+  else if(ud.kind==='site'){const a=D.ctx.toGeo(D.o0.x,D.o0.z),dl=g.lon-a.lon,dt=g.lat-a.lat,s=siteList()[ud.i];if(s)s.polys=s.polys.map(pg=>pg.map(q=>[+(q[0]+dl).toFixed(6),+(q[1]+dt).toFixed(6)]))}
+  D.ctx.invalidate();commit();return true}
+document.addEventListener('pointerup',e=>{if(E3.drag)e3Up()},true);
+function ctxV4(){if(!V4||!V4.sd||!V4.org)return null;const sd=V4.sd,o=V4.org;return {name:'v4',el:V4.r.domElement,cam:V4.cam,pick:V4.pick,toGeo:(x,z)=>({lon:sd.lon0+(x+o.x)/sd.kx,lat:sd.lat0-(z+o.z)/sd.ky}),render:()=>V4.r.render(V4.scene,V4.cam),invalidate:()=>{V4.key=''}}}
+function ctxV3(){const a=areaNode();if(!V3||!a)return null;const p=a.p,kx=111320*Math.cos(p.lat*RAD),ky=110570;return {name:'v3',el:V3.r.domElement,cam:V3.cam,pick:V3.pick,toGeo:(x,z)=>({lon:p.lon+x/kx,lat:p.lat-z/ky}),render:()=>V3.r.render(V3.scene,V3.cam),invalidate:()=>{V3.key=''}}}
+// add to the ride/train view chunk
+function infra3dV4(a,b){const T3=THREE,sd=V4.sd,o=V4.org,r=R(),W=V4.world;V4.pick=new T3.Group();W.add(V4.pick);
+  const place=(lon,lat,s)=>{const p=simAt(sd,clamp(s*1000,0,sd.K*sd.ds*1000));return new T3.Vector3((lon-sd.lon0)*sd.kx-o.x,p.y-o.y+.05,-(lat-sd.lat0)*sd.ky-o.z)},inR=s=>s*1000>a-600&&s*1000<b+600;
+  if(r.fac&&M.facs)r.fac.forEach((f,i)=>{if(inR(f.s))V4.pick.add(yard3D(T3,f,i,place))});
+  if(M.power)M.power.subs.forEach((q,i)=>{if(inR(q.s))V4.pick.add(sub3D(T3,q,i,place))});
+  if(UI.sim.edit)r.nodes.forEach((n,i)=>{const s=M.chain[i];if(!inR(s))return;const p=simAt(sd,s*1000);V4.pick.add(node3D(T3,n,i,new T3.Vector3((n.lon-sd.lon0)*sd.kx-o.x,p.y-o.y+14,-(n.lat-sd.lat0)*sd.ky-o.z)))})}
+// add to the station-area model
+function infra3dV3(g,a,L,half){const T3=THREE,r=a.r,m=calcCache(r);V3.pick=new T3.Group();g.add(V3.pick);if(r!==R())return;
+  const place=(lon,lat)=>{const [x,z]=L(lon,lat);return new T3.Vector3(x,.05,z)},near=(lon,lat)=>{const [x,z]=L(lon,lat);return Math.abs(x)<half&&Math.abs(z)<half};
+  if(r.fac&&m.facs)r.fac.forEach((f,i)=>{const G=facGeom(f),q=geoAt(m,r,f.s,f.side,(f.off||50)+G.W/2);if(near(q.lon,q.lat))V3.pick.add(yard3D(T3,f,i,place))});
+  if(m.power)m.power.subs.forEach((q,i)=>{if(near(q.lon,q.lat))V3.pick.add(sub3D(T3,q,i,place))});
+  if(UI.v3edit)r.nodes.forEach((n,i)=>{if(near(n.lon,n.lat)){const [x,z]=L(n.lon,n.lat);V3.pick.add(node3D(T3,n,i,new T3.Vector3(x,14,z)))}})}
+
 /* ---------- geometry & model ---------- */
 function hav(a,b){const dl=(b.lat-a.lat)*RAD,dn=(b.lon-a.lon)*RAD,s=Math.sin(dl/2)**2+Math.cos(a.lat*RAD)*Math.cos(b.lat*RAD)*Math.sin(dn/2)**2;return 12742*Math.asin(Math.sqrt(s))}
 const minRad=(v,cant,def)=>11.8*v*v/(cant+def);
@@ -1366,7 +1416,10 @@ function calc(r){
    if(have){const zt=new Float32Array(K+1),ty=new Uint8Array(K+1),pre=new Float64Array(K+2);for(let k=0;k<=K;k++)pre[k+1]=pre[k]+zg[k];
      for(let k=0;k<=K;k++){const T=tk(segOf[k]),w=Math.max(1,Math.round((T.nb?(lim[k]>=250?2.5:1.5):.3)/ds)),a=Math.max(0,k-w),b=Math.min(K,k+w);zt[k]=(pre[b+1]-pre[a])/(b-a+1)}
      const g=tr.grade/100*ds*1000;for(let k=1;k<=K;k++)zt[k]=clamp(zt[k],zt[k-1]-g,zt[k-1]+g);for(let k=K-1;k>=0;k--)zt[k]=clamp(zt[k],zt[k+1]-g,zt[k+1]+g);
-     for(let k=0;k<=K;k++){const d=zt[k]-zg[k];ty[k]=!tk(segOf[k]).nb?0:(li[k]>=0&&WET(LAND.cls[li[k]]))?1:d>12?1:d<-25?2:0}
+     const man=k=>{const q=r.segs[segOf[k]];return q.track!=='maglev'&&(q.struct==='tunnel'||q.struct==='viaduct'||q.struct==='grade')?q.struct:null},gk=k=>{const q=r.segs[segOf[k]];return Math.min(tr.grade,q.grade>0?q.grade:99)/100*ds*1000};
+     let anyM=false;for(let k=0;k<=K;k++){const m=man(k);if(!m)continue;anyM=true;const q=r.segs[segOf[k]];if(m==='tunnel')zt[k]=Math.min(zt[k],zg[k]-(q.depth>0?q.depth:20));else if(m==='viaduct')zt[k]=Math.max(zt[k],zg[k]+(q.clear>0?q.clear:10));else zt[k]=zg[k]}
+     if(anyM){for(let it=0;it<2;it++){for(let k=1;k<=K;k++)zt[k]=Math.min(zt[k],zt[k-1]+gk(k));for(let k=K-1;k>=0;k--)zt[k]=Math.min(zt[k],zt[k+1]+gk(k));for(let k=0;k<=K;k++){const m=man(k);if(m==='viaduct'){const q=r.segs[segOf[k]];zt[k]=Math.max(zt[k],zg[k]+(q.clear>0?q.clear:10))}}for(let k=1;k<=K;k++)zt[k]=Math.max(zt[k],zt[k-1]-gk(k));for(let k=K-1;k>=0;k--)zt[k]=Math.max(zt[k],zt[k+1]-gk(k));for(let k=0;k<=K;k++){const m=man(k);if(m==='tunnel'){const q=r.segs[segOf[k]];zt[k]=Math.min(zt[k],zg[k]-(q.depth>0?q.depth:20))}}}}
+     for(let k=0;k<=K;k++){const d=zt[k]-zg[k],m=man(k);ty[k]=m==='tunnel'?2:m==='viaduct'?1:m==='grade'?0:!tk(segOf[k]).nb?0:(li[k]>=0&&WET(LAND.cls[li[k]]))?1:d>12?1:d<-25?2:0}
      o.dem={zg,zt,ty}}}
   // run-time simulation
   const acc=v=>{const m=tr.mass*1000,F=Math.min(tr.a0*m,tr.power*1000/Math.max(v,1)),Rr=tr.mass*(12+.18*v)+tr.cd*v*v;return Math.max((F-Rr)/(m*1.06),0)};
@@ -1395,14 +1448,15 @@ function calc(r){
     const s=r.segs[i],T=tk(i),te=TERRAIN[s.terrain]||TERRAIN.dem,len=ch[i+1]-ch[i];
     const tf=s.tracks===1?[.65,.55,.6,.8]:s.tracks===4?[1.75,2,1.9,1.6]:s.tracks===3?[1.4,1.5,1.45,1.3]:[1,1,1,1];
     let mix=[1,0,0],civ,land,cz=null,src='manual';const k0=Math.ceil(ch[i]/ds),k1=Math.min(K,Math.floor(ch[i+1]/ds));
-    if(T.nb){
+    const man=s.track!=='maglev'&&(s.struct==='tunnel'||s.struct==='viaduct');
+    if(T.nb||man){
       if(s.struct!=='auto')mix=s.struct==='grade'?[1,0,0]:s.struct==='viaduct'?[0,1,0]:[0,0,1];
       else if(te.dem&&o.dem&&k1>=k0){const c=[0,0,0];let sum=0;for(let k=k0;k<=k1;k++){const t=o.dem.ty[k],cl=li[k]<0?0:LAND.cls[li[k]],p=PROPS[cl]||PROPS[0];c[t]++;sum+=t===0?CIV[0]*(1+Math.abs(o.dem.zt[k]-o.dem.zg[k])/12)*p[3]:t===1?CIV[1]*(WET(cl)?1.6:1):CIV[2]}
         const tot=c[0]+c[1]+c[2];mix=c.map(x=>x/tot);cz=sum/tot;src='elevation'}
       else mix=te.mix;
-      civ=(cz!=null?cz:mix[0]*CIV[0]+mix[1]*CIV[1]*(te.via||1)+mix[2]*CIV[2])*T.civ*tf[0];land=s.struct==='tunnel'?te.land*.2:te.land}
+      civ=(cz!=null?cz:mix[0]*CIV[0]+mix[1]*CIV[1]*(te.via||1)+mix[2]*CIV[2])*(T.civ||1)*tf[0];land=s.struct==='tunnel'?te.land*.2:te.land}
     else{civ=T.fix*te.ex*tf[0];land=s.terrain==='urban'?2:.3}
-    const pr={parcels:0,reloc:0,corr:0,dev:0,air:0,cbd:0,src:'assumed'},sc=(T.nb?1:.1)*(s.struct==='tunnel'?.2:1);let cnt=0,ls=0;
+    const pr={parcels:0,reloc:0,corr:0,dev:0,air:0,cbd:0,src:'assumed'},sc=(T.nb||man?1:.1)*(s.struct==='tunnel'?.2:1);let cnt=0,ls=0;
     if(te.dem&&LAND)for(let k=k0;k<=k1;k++){const j=li[k];if(j<0){cnt=0;break}const c=LAND.cls[j],fl=LAND.flag[j],p=PROPS[c]||PROPS[0],f=fl&3?.35:1;cnt++;ls+=p[0]*f;pr.parcels+=p[1]*f;pr.reloc+=p[2]*f;if(fl&3)pr.corr++;if(fl&4)pr.air++;if(c===24&&!(fl&3)&&T.nb&&(!o.dem||o.dem.ty[k]===0))pr.cbd++;if(c>=22&&c<=24)pr.dev++}
     if(cnt>0){pr.air*=len/cnt;pr.cbd*=len/cnt;const q=len/cnt*sc;pr.parcels*=q;pr.reloc*=q;pr.corr/=cnt;pr.dev/=cnt;pr.src='land cover';if(T.nb&&s.struct!=='tunnel')land=ls/cnt}
     else{const u=s.terrain==='urban';pr.parcels=(u?30:3)*len*sc;pr.reloc=(u?12:.2)*len*sc;pr.corr=0;pr.dev=u?1:0}
@@ -1639,7 +1693,7 @@ document.addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA/.test(e.target
   if(e.key==='z'&&(e.ctrlKey||e.metaKey)){e.preventDefault();undo()}
   if(e.key==='s'&&(e.ctrlKey||e.metaKey)){e.preventDefault();saveProject()}
   if(e.key==='o'&&(e.ctrlKey||e.metaKey)){e.preventDefault();openFilePicker()}});
-function undo(){if(!hist.length)return;lastSnap=hist.pop();S=JSON.parse(lastSnap);UI.sel=null;try{localStorage.setItem(KEY,lastSnap)}catch(e){}renderAll()}
+function undo(){if(!hist.length)return;lastSnap=hist.pop();S=JSON.parse(lastSnap);S.sites=S.sites||{};UI.sel=null;try{localStorage.setItem(KEY,lastSnap)}catch(e){}renderAll()}
 
 /* ---------- form helpers ---------- */
 const binds={},acts={};
@@ -1742,7 +1796,7 @@ function dProps(){const r=R(),tr=M.tr,s=UI.sel;let h='';
     h+=`<div class="row">${st?btn('n_sa','Station area planner...',()=>openArea(S.active,s.i))+btn('n_cc','Concourse designer...',()=>openCC(S.active,s.i))+btn('n_sd','Station designer...',()=>openDlg('stn'))+btn('n_br','New line from this station',()=>branchFrom(s.i)):''}${st?btn('n_ws','Convert to plain point',()=>{p.station=null;commit()}):btn('n_ms','Make this a station',()=>{const nc=nearestCity(p);p.station=mkSt(nc.d<25?nc.c.name:'New station','urban');commit()})}${btn('n_del','Delete point',()=>delNode(s.i))}</div>`;
   }else if(s&&s.k==='segs'&&M.ok&&r.segs[s.a]){const [a,b]=selRange(),ids=selIds(),adj=ids.length===b-a+1,gs=ids.map(i=>r.segs[i]),xs=ids.map(i=>M.segs[i]),nm=i=>r.nodes[i].station?r.nodes[i].station.name:'point '+(i+1),same=k=>gs.every(g=>g[k]===gs[0][k])?gs[0][k]:'',each=fn=>gs.forEach(fn),len=xs.reduce((t,x)=>t+x.len,0),cost=xs.reduce((t,x)=>t+x.cost,0);
     h+=`<div class="note">${adj?`Segments ${a+1} to ${b+1} · ${esc(nm(a))} to ${esc(nm(b+1))}`:`${gs.length} separate segments between ${esc(nm(a))} and ${esc(nm(b+1))}`}. Changes here apply to all ${gs.length}.${adj?'':' Snap, optimize and straighten act on the whole stretch from the first to the last of them.'}</div>`
-     +sel('ms_tr','Track',same('track'),[['','Mixed'],...Object.entries(TRACK).map(([k,v])=>[k,v.name])],v=>{if(v)each(g=>{g.track=v;g.elec=!!TRACK[v].elec;g.vmax=Math.min(g.vmax,TRACK[v].vcap)})})
+     +sel('ms_tr','Track',same('track'),[['','Mixed'],...Object.entries(TRACK).map(([k,v])=>[k,v.name])],v=>{if(v)each(g=>{g.track=v;g.elec=!!TRACK[v].elec;g.vmax=TRACK[v].vcap})})
      +num('ms_v','Design speed',same('vmax')?vOut(same('vmax')):'',v=>each(g=>g.vmax=Math.min(vIn(v),TRACK[g.track].vcap)),{min:vOut(40),max:vOut(550),step:5,unit:vU(),hint:same('vmax')?'':'Mixed speeds: type a value to set them all'})
      +sel('ms_te','Terrain',same('terrain'),[['','Mixed'],...Object.entries(TERRAIN).map(([k,v])=>[k,v.name])],v=>{if(v)each(g=>g.terrain=v)})
      +sel('ms_st','Structure',same('struct'),[['','Mixed'],...Object.entries(STRUCT)],v=>{if(v)each(g=>g.struct=v)})
@@ -1753,10 +1807,13 @@ function dProps(){const r=R(),tr=M.tr,s=UI.sel;let h='';
      <div class="note">Shift + click a segment to add it to the selection or take it out. Hold Ctrl or ⌘ and drag a box to select a run.</div>`;
   }else if(s&&s.k==='seg'&&r.segs[s.i]&&M.ok){const g=r.segs[s.i],x=M.segs[s.i],T=TRACK[g.track],nm=i=>r.nodes[i].station?r.nodes[i].station.name:'point '+(i+1);
     h+=`<div class="note">Segment ${s.i+1} · ${esc(nm(s.i))} to ${esc(nm(s.i+1))}</div>`
-     +sel('g_tr','Track',g.track,Object.entries(TRACK).map(([k,v])=>[k,v.name]),v=>{g.track=v;g.elec=!!TRACK[v].elec;g.vmax=Math.min(g.vmax,TRACK[v].vcap)},`Limit ${fV(T.vcap)}, cant up to ${T.cant} mm`)
+     +sel('g_tr','Track',g.track,Object.entries(TRACK).map(([k,v])=>[k,v.name]),v=>{g.track=v;g.elec=!!TRACK[v].elec;g.vmax=TRACK[v].vcap},`Limit ${fV(T.vcap)}, cant up to ${T.cant} mm`)
      +num('g_v','Design speed (speed limit)',vOut(g.vmax),v=>g.vmax=vIn(v),{min:vOut(40),max:vOut(550),step:5,unit:vU()})
      +sel('g_te','Terrain',g.terrain,Object.entries(TERRAIN).map(([k,v])=>[k,v.name]),v=>g.terrain=v,x.src==='elevation'?'Tunnels and viaducts worked out from the elevation profile':'')
-     +(T.nb?sel('g_st','Structure',g.struct,Object.entries(STRUCT),v=>g.struct=v):'')
+     +(g.track!=='maglev'?sel('g_st','Structure',g.struct,Object.entries(STRUCT),v=>g.struct=v,g.struct==='auto'?'Chosen from the elevation data. Pick Tunnel or Viaduct to force one, for example to pass under or over something.':g.struct==='tunnel'?'The whole segment is in tunnel, with ramps on either side.':g.struct==='viaduct'?'The whole segment is on a viaduct, with ramps on either side.':'The whole segment follows the ground.'):'')
+     +(g.struct==='tunnel'?num('g_dep','Track depth below ground',rOut(g.depth>0?g.depth:20),v=>g.depth=rIn(v),{min:rOut(6),max:rOut(120),step:1,unit:rU()+' at least'}):'')
+     +(g.struct==='viaduct'?num('g_clr','Track height above ground',rOut(g.clear>0?g.clear:10),v=>g.clear=rIn(v),{min:rOut(5),max:rOut(80),step:1,unit:rU()+' at least',hint:'About 7.5 m clears a road, 23 m a navigable river.'}):'')
+     +(g.struct==='tunnel'||g.struct==='viaduct'?num('g_gr','Steepest grade on the ramps',g.grade>0?g.grade:M.tr.grade,v=>g.grade=v,{min:.5,max:8,step:.1,unit:'%',hint:'The train allows up to '+M.tr.grade+'%. Gentler ramps are longer.'})+(()=>{const L=(M.structs||[]).filter(x=>x.si===s.i);acts.g_open=()=>{if(L[0])openStruct(L[0].key)};return L.length?`<div class="row">${btn('g_open','Open the '+(g.struct==='tunnel'?'tunnel':'viaduct')+' details and 3D model',acts.g_open)}</div>`:''})():'')
      +sel('g_tk','Tracks',g.tracks,[[1,'1 (single)'],[2,'2 (double)'],[3,'3'],[4,'4 (express + local)']],v=>g.tracks=+v,`Corridor about ${fR(6+g.tracks*4.7)} wide at grade`)
      +chk('g_el','Electrified',g.elec,v=>g.elec=v)
      +(()=>{const a=r.nodes[s.i],b=r.nodes[s.i+1],e=existingAt({lat:(a.lat+b.lat)/2,lon:(a.lon+b.lon)/2},.15);return e.length?`<div class="note">Existing railway at the midpoint. ${esc(e.join('. '))}.</div>`:''})()
@@ -1830,7 +1887,7 @@ async function readOpened(f){const ext=(f.name.split('.').pop()||'').toLowerCase
   try{if(ext==='json'){const j=JSON.parse(text);if(j.format==='alignment-lab'||j.routes||(j.scenario&&j.scenario.routes)){const sc=j.scenario||j;if(!sc.routes||!sc.routes.length)throw new Error('no routes');UI.pending={name:f.name,sc,routes:sc.routes};ioMsg('')}else{const r=parseGeo(text,'geojson');if(!r.length)throw new Error('no lines');UI.pending={name:f.name,routes:r};ioMsg('')}}
     else if(ext==='kml'||ext==='geojson'){const r=parseGeo(text,ext);if(!r.length)throw new Error('no lines');UI.pending={name:f.name,routes:r};ioMsg('')}else throw new Error('type')}
   catch(e){ioMsg(`"${f.name}" could not be opened: ${e.message==='type'?'use a .json project, or a .kml or .geojson route':e.message==='no lines'||e.message==='no routes'?'it has no route lines in it':'the file is not valid'}.`)}}
-function applyPending(replace){const P=UI.pending;if(!P)return;const fresh=P.routes.map(r=>Object.assign(JSON.parse(JSON.stringify(r)),{id:nid()}));
+function applyPending(replace){const P=UI.pending;if(!P)return;if(P.sc)migrateUpg(P.sc);else migrateUpg({routes:P.routes});const fresh=P.routes.map(r=>Object.assign(JSON.parse(JSON.stringify(r)),{id:nid()}));
   if(replace&&P.sc){S=Object.assign({v:2,units:'imp',p:Object.assign({},DEF_P),trainEdits:{},layers:Object.assign({},DEF_L),sites:{}},JSON.parse(JSON.stringify(P.sc)));S.p=Object.assign({},DEF_P,S.p);S.layers=Object.assign({},DEF_L,S.layers);S.active=0}
   else{S.routes.push(...fresh);S.active=S.routes.length-fresh.length;if(P.sc&&P.sc.sites)S.sites=Object.assign(S.sites||{},P.sc.sites)}
   UI.pending=null;UI.sel=null;UI.ioMsg=`Opened ${fresh.length} route${fresh.length>1?'s':''} from "${P.name}".`;fit();commit()}
